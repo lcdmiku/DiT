@@ -45,10 +45,10 @@ class TimestepEmbedder(nn.Module):
         return t_emb
 
 class MLP(nn.Module):
-    def __init__(self, in_features, out_features,hidden_size=None):
-        super(MLP, self).__init__()
+    def __init__(self, in_features, out_features, hidden_size=None, mlp_ratio: int = 4):
+        super().__init__()
         if hidden_size is None:
-            hidden_size = out_features
+            hidden_size = in_features * mlp_ratio    # ← 用上 mlp_ratio
         self.ln = nn.Sequential(
             nn.Linear(in_features, hidden_size),
             nn.SiLU(),
@@ -106,17 +106,18 @@ class UnPatchify(nn.Module):
 
 
 class Encoder(nn.Module):
-    def __init__(self,hidden_size,time_emb_dim,output_dim,n_heads=4):
+    def __init__(self,hidden_size,time_emb_dim,output_dim,n_heads=4,dropout=0.1):
         super().__init__()
         self.adLn = AdaLNZero(time_emb_dim,time_emb_dim,hidden_size)
 
-        self.zt_mlp = MLP(hidden_size, hidden_size)
+        # self.zt_mlp = MLP(hidden_size, hidden_size)
 
         self.norm1 = nn.LayerNorm(hidden_size)
         self.norm2 = nn.LayerNorm(hidden_size)
 
         self.attn = MultiheadAttention(n_heads=n_heads,emb_dim=hidden_size,input_dim=hidden_size)
-        self.out_mlp = MLP(hidden_size, output_dim,hidden_size)
+        self.out_mlp = MLP(hidden_size, output_dim)
+        self.dropout = nn.Dropout(p=dropout)
 
     def forward(self, x,t,conds,mask):
         a1,b1,g1,a2,b2,g2 = self.adLn(x,t,conds,mask)
@@ -125,11 +126,11 @@ class Encoder(nn.Module):
         # print(x.shape)
         #Attn
         z = self.attn(z,t,conds,mask)
-        x = x + a1[:,None,:] * z
+        x = x + a1[:,None,:] * self.dropout(z)
         #MLP
         h = self.norm2(x) * (1 + g2[:,None,:]) + b2[:,None,:]
         h = self.out_mlp(h)
-        x = x + a2[:,None,:] * h
+        x = x + a2[:,None,:] * self.dropout(h)
         return x
 
 class PositionalEmbedding(nn.Module):
@@ -155,7 +156,7 @@ class RoPE(nn.Module):
         super().__init__()
         self.head_dim = head_dim
         self.d_half = head_dim // 2
-        inv_freq = 1.0 / (theta ** (torch.arange(0,self.d_half).float()) / self.d_half)
+        inv_freq = 1.0 / (theta ** (torch.arange(0,self.d_half).float()/ self.d_half))
 
         self.register_buffer('inv_freq', inv_freq,persistent=False)
         self._cache = {}
@@ -218,13 +219,6 @@ class MultiheadAttention(nn.Module):
             nn.init.xavier_uniform_(W)
         for b in [self.K_b, self.Q_b, self.V_b,self.O_b]:
             nn.init.zeros_(b)
-        self.norm = nn.LayerNorm(input_dim)
-        self.mlp = nn.Sequential(
-            nn.LayerNorm([input_dim]),
-            nn.Linear(input_dim, input_dim),
-            nn.GELU(),
-            nn.Linear(input_dim, input_dim)
-        )
         #RoPE
         self.rope = RoPE(head_dim)
         self.scale = head_dim ** -0.5

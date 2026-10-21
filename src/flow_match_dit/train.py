@@ -45,6 +45,7 @@ def train(
     grad_clip: float = 1.0,
     log_every: int = 50,
     start_step: int = 0,
+    scheduler : torch.optim.lr_scheduler.LRScheduler=None,
 ):
     os.makedirs(save_dir, exist_ok=True)
     train_losses, val_losses = [], []
@@ -82,6 +83,7 @@ def train(
                     "optimizer": optimizer.state_dict(),
                     "step":      step,
                     "epoch":     epoch,
+                    "scheduler": scheduler.state_dict(),
                 }, path)
                 rotate_ckpts(save_dir, keep=keep_last)
 
@@ -98,6 +100,8 @@ def train(
                     nv += 1
             val_losses.append(v / max(1, nv))
             print(f"[epoch {epoch}] train {train_losses[-1]:.4f} | val {val_losses[-1]:.4f}")
+            if scheduler is not None:
+                scheduler.step(val_losses[-1])
         else:
             print(f"[epoch {epoch}] train {train_losses[-1]:.4f}")
 
@@ -107,6 +111,7 @@ def train(
         "optimizer": optimizer.state_dict(),
         "step":      step,
         "epoch":     epochs,
+        "scheduler": scheduler.state_dict(),
     }, os.path.join(save_dir, "ckpt_final.pt"))
 
     return train_losses, val_losses
