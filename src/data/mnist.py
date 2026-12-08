@@ -13,6 +13,7 @@ def get_mnist_loader_and_transform(
     path_to_dataset: str = "./datasets",
     batch_size: int = 128,
     num_workers: int = 2,
+    drop_last: bool = False,
 ) -> DataPack:
     transform_to_tensor = transforms.Compose([
         transforms.ToTensor(),
@@ -20,6 +21,7 @@ def get_mnist_loader_and_transform(
     ])
 
     pin_memory = torch.cuda.is_available()
+    persistent = num_workers > 0
     train_dataset = torchvision.datasets.MNIST(
         root=path_to_dataset, train=True, download=True, transform=transform_to_tensor
     )
@@ -29,6 +31,8 @@ def get_mnist_loader_and_transform(
         shuffle=True,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        drop_last=drop_last,
+        persistent_workers=persistent,
     )
 
     val_dataset = torchvision.datasets.MNIST(
@@ -40,6 +44,7 @@ def get_mnist_loader_and_transform(
         shuffle=False,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        persistent_workers=persistent,
     )
 
     return DataPack(

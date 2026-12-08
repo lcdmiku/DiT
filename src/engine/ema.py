@@ -8,7 +8,7 @@ import torch.nn as nn
 class EMA:
     """模型权重的指数滑动平均 (Exponential Moving Average)，带步数自适应预热。"""
 
-    def __init__(self, model: nn.Module, decay: float = 0.9995) -> None:
+    def __init__(self, model: nn.Module, decay: float = 0.9999) -> None:
         if not (0.0 <= decay < 1.0):
             raise ValueError(f"EMA decay must be in [0, 1), got {decay}")
         self.decay = float(decay)

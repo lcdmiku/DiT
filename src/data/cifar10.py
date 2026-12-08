@@ -14,6 +14,7 @@ def get_cifar10_loader_and_transform(
     batch_size: int = 128,
     num_workers: int = 2,
     augment: bool = True,
+    drop_last: bool = False,
 ) -> DataPack:
     train_ops = []
     if augment:
@@ -30,6 +31,7 @@ def get_cifar10_loader_and_transform(
     ])
 
     pin_memory = torch.cuda.is_available()
+    persistent = num_workers > 0
     train_dataset = torchvision.datasets.CIFAR10(
         root=path_to_dataset, train=True, download=True, transform=train_transform
     )
@@ -39,6 +41,8 @@ def get_cifar10_loader_and_transform(
         shuffle=True,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        drop_last=drop_last,
+        persistent_workers=persistent,
     )
 
     val_dataset = torchvision.datasets.CIFAR10(
@@ -50,6 +54,7 @@ def get_cifar10_loader_and_transform(
         shuffle=False,
         num_workers=num_workers,
         pin_memory=pin_memory,
+        persistent_workers=persistent,
     )
 
     return DataPack(

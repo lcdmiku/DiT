@@ -54,6 +54,10 @@ class FlowMatch(nn.Module):
         eps_model: Optional[nn.Module] = None,
         device: Optional[Union[str, torch.device]] = None,
         conditional: Optional[bool] = None,
+        time_dist: str = "logit_normal",
+        logit_mean: float = 0.0,
+        logit_std: float = 1.0,
+        uniform_prob: float = 0.1,
     ) -> None:
         super().__init__()
         if eps_model is None:
@@ -62,10 +66,18 @@ class FlowMatch(nn.Module):
             raise ValueError(f"p_cond must be in [0, 1], got {p_cond}")
         if time_shift <= 0.0:
             raise ValueError(f"time_shift must be positive, got {time_shift}")
+        if time_dist not in ("logit_normal", "uniform"):
+            raise ValueError(
+                f"time_dist must be 'logit_normal' or 'uniform', got '{time_dist}'"
+            )
 
         self.p_cond = float(p_cond)
         self.num_timesteps = int(T)
         self.timestep_shift = float(time_shift)
+        self.time_dist = time_dist
+        self.logit_mean = float(logit_mean)
+        self.logit_std = float(logit_std)
+        self.uniform_prob = float(uniform_prob)
         self.eps_model = eps_model
         self.is_conditional = (
             _detect_conditional(eps_model) if conditional is None else bool(conditional)
@@ -95,6 +107,24 @@ class FlowMatch(nn.Module):
         s = self.timestep_shift
         return (s * t) / (1.0 + (s - 1.0) * t)
 
+    def _sample_timesteps(self, b: int, dev: torch.device) -> torch.Tensor:
+        if self.time_dist == "uniform":
+            t = torch.rand((b,), device=dev, dtype=torch.float32)
+        else:
+            # SD3 / SiT Logit-Normal 分布聚焦中间关键轨迹，混合少量 Uniform 保底两端锐度
+            normal_u = self.logit_mean + self.logit_std * torch.randn(
+                (b,), device=dev, dtype=torch.float32
+            )
+            t_ln = torch.sigmoid(normal_u)
+            if self.uniform_prob > 0.0:
+                t_uni = torch.rand((b,), device=dev, dtype=torch.float32)
+                use_uni = torch.rand((b,), device=dev) < self.uniform_prob
+                t = torch.where(use_uni, t_uni, t_ln)
+            else:
+                t = t_ln
+            t = t.clamp(1e-5, 1.0 - 1e-5)
+        return self._shift_time(t)
+
     def forward(
         self, img: torch.Tensor, conds: Optional[torch.Tensor] = None
     ) -> torch.Tensor:
@@ -102,8 +132,7 @@ class FlowMatch(nn.Module):
         b = img.shape[0]
         dev = img.device
 
-        timesteps = torch.rand((b,), device=dev, dtype=torch.float32)
-        timesteps = self._shift_time(timesteps)
+        timesteps = self._sample_timesteps(b, dev)
 
         noise = torch.randn_like(img)
         target = noise - img
