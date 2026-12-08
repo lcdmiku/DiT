@@ -1,42 +1,68 @@
-import torchvision
-from torch.utils.data.dataloader import DataLoader
-import torchvision.transforms as transforms
-import torch.nn as nn
 import torch
-from dataclasses import dataclass
-from src.data.data_common import DataPack
-import numpy as np
+import torchvision
+import torchvision.transforms as transforms
+from torch.utils.data.dataloader import DataLoader
 
-class CifarTransformation:
-    def __call__(self, tensor: torch.Tensor):
-        return (tensor * 127.5 + 127.5).long().clip(0,255).permute(1,2,0).detach().cpu().numpy()
+from src.data.data_common import DataPack, ImageTransformation
+
+# 保留旧类名以兼容已有引用
+CifarTransformation = ImageTransformation
+
 
 def get_cifar10_loader_and_transform(
     path_to_dataset: str = "./datasets",
     batch_size: int = 128,
-    num_workers: int = 2
+    num_workers: int = 2,
+    augment: bool = True,
 ) -> DataPack:
-    transform_to_tensor = transforms.Compose([
+    train_ops = []
+    if augment:
+        train_ops.append(transforms.RandomHorizontalFlip())
+    train_ops.extend([
         transforms.ToTensor(),
-        transforms.Normalize((.5,.5,.5), (.5,.5,.5))
+        transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
     ])
-    transform_to_pil = CifarTransformation()
-    train_dataset = torchvision.datasets.CIFAR10(root=path_to_dataset, download=True, transform=transform_to_tensor)
-    train_dataloader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    train_transform = transforms.Compose(train_ops)
 
-    val_dataset = torchvision.datasets.CIFAR10(root=path_to_dataset, download=True, transform=transform_to_tensor, train=False)
-    val_dataloader = DataLoader(val_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    val_transform = transforms.Compose([
+        transforms.ToTensor(),
+        transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
+    ])
+
+    pin_memory = torch.cuda.is_available()
+    train_dataset = torchvision.datasets.CIFAR10(
+        root=path_to_dataset, train=True, download=True, transform=train_transform
+    )
+    train_dataloader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+    )
+
+    val_dataset = torchvision.datasets.CIFAR10(
+        root=path_to_dataset, train=False, download=True, transform=val_transform
+    )
+    val_dataloader = DataLoader(
+        val_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+    )
 
     return DataPack(
         train_dataset=train_dataset,
         train_loader=train_dataloader,
         val_dataset=val_dataset,
         val_loader=val_dataloader,
-        transform_to_tensor=transform_to_tensor,
-        transform_to_pil=transform_to_pil,
+        transform_to_tensor=val_transform,
+        transform_to_pil=ImageTransformation(),
         in_channels=3,
         out_channels=3,
         num_classes=10,
-        recommended_steps=(1,2,2,2),
-        recommended_attn_step_indexes=[1,2]
+        recommended_steps=(1, 2, 2, 2),
+        recommended_attn_step_indexes=[2],
+        image_size=(3, 32, 32),
     )
