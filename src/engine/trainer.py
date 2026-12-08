@@ -191,7 +191,10 @@ def train(
         ema = EMA(model, decay=ema_decay)
 
     amp_enabled = bool(use_amp and dev.type == "cuda" and torch.cuda.is_available())
-    bf16_ok = bool(amp_enabled and torch.cuda.is_bf16_supported())
+    # 注意: PyTorch 在 Turing (如 Tesla T4, sm_75) 上 is_bf16_supported() 也会因软件模拟返回 True，
+    # 仅在 Ampere 及更新架构 (compute capability >= 8.0, 如 L4/A100/G4) 上启用原生硬件 bfloat16！
+    cc_major = torch.cuda.get_device_capability(dev)[0] if amp_enabled else 0
+    bf16_ok = bool(amp_enabled and cc_major >= 8 and torch.cuda.is_bf16_supported())
     amp_dtype = torch.bfloat16 if bf16_ok else torch.float16
     use_scaler = bool(amp_enabled and not bf16_ok)
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
